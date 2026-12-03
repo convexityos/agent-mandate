@@ -1347,6 +1347,12 @@ function parseMppDebitResponse(body: unknown): ParsedMppDebitResponse | null {
  *   - Three-outcome settlement: 4xx declines refund cleanly; 408/429/5xx and
  *     transport errors stay in `settling` for `Ledger.reconcile()`.
  */
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
+  return end === value.length ? value : value.slice(0, end);
+}
+
 export class MppRail implements SettlementRail {
   readonly name = 'mpp';
   private readonly baseUrl: string;
@@ -1355,7 +1361,7 @@ export class MppRail implements SettlementRail {
   private readonly pendingCommits = new Map<string, MppCommitDebitInput>();
 
   constructor(cfg: MppRailConfig) {
-    this.baseUrl = cfg.sessionBaseUrl.replace(/\/+$/, '');
+    this.baseUrl = trimTrailingSlashes(cfg.sessionBaseUrl);
     this.cfg = cfg;
     this.clock = cfg.clock ?? (() => Math.floor(Date.now() / 1000));
   }

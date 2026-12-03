@@ -10,9 +10,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Optional, Sequence
 
-URI_RE = re.compile(
-    r"^([a-zA-Z][a-zA-Z0-9+.\-]*)://([^/?#]*)([^?#]*)(?:\?[^#]*)?(?:#.*)?$"
-)
+SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.\-]*$")
+LINE_TERMINATOR_RE = re.compile(r"[\r\n\u2028\u2029]")
 CANON_URI_RE = re.compile(r"^([a-z0-9+.\-]+)://([^/]+)(/.*)$")
 HOST_OF_URI_RE = re.compile(r"^[a-z0-9+.\-]+://([^/]+)/")
 PCT_RE = re.compile(r"%[0-9A-Fa-f]{2}")
@@ -20,6 +19,36 @@ UNRESERVED_RE = re.compile(r"^[A-Za-z0-9\-._~]$")
 DIGITS_RE = re.compile(r"^\d*$")
 
 DEFAULT_PORTS: dict[str, str] = {"http": "80", "https": "443"}
+
+
+def _split_uri(raw: str) -> Optional[tuple[str, str, str]]:
+    """Linear-time URI splitter avoiding polynomial regex backtracking."""
+    sep = raw.find("://")
+    if sep <= 0:
+        return None
+    scheme = raw[:sep]
+    if SCHEME_RE.match(scheme) is None:
+        return None
+
+    after_scheme = sep + 3
+    hash_idx = raw.find("#", after_scheme)
+    before_hash = raw
+    if hash_idx != -1:
+        if LINE_TERMINATOR_RE.search(raw[hash_idx + 1 :]) is not None:
+            return None
+        before_hash = raw[:hash_idx]
+
+    query_idx = before_hash.find("?", after_scheme)
+    before_query = before_hash if query_idx == -1 else before_hash[:query_idx]
+
+    slash_idx = before_query.find("/", after_scheme)
+    if slash_idx == -1:
+        authority = before_query[after_scheme:]
+        raw_path = ""
+    else:
+        authority = before_query[after_scheme:slash_idx]
+        raw_path = before_query[slash_idx:]
+    return scheme, authority, raw_path
 
 
 @dataclass(frozen=True)
@@ -98,13 +127,13 @@ def canonicalize_uri(raw: Any) -> Optional[str]:
     """Canonicalize URI to `scheme://host[:port]/path`, dropping query/fragment."""
     if not isinstance(raw, str) or len(raw) == 0:
         return None
-    m = URI_RE.match(raw)
-    if m is None:
+    parts = _split_uri(raw)
+    if parts is None:
         return None
 
-    scheme = m.group(1).lower()
-    authority = m.group(2)
-    raw_path = m.group(3)
+    scheme = parts[0].lower()
+    authority = parts[1]
+    raw_path = parts[2]
 
     host = _normalize_host(authority)
     if host is None:
@@ -134,12 +163,12 @@ def parse_uri_pattern(raw: Any) -> Optional[UriPattern]:
         body = body[:-1]
         path_wildcard = True
 
-    m = URI_RE.match(body)
-    if m is None:
+    parts = _split_uri(body)
+    if parts is None:
         return None
-    scheme = m.group(1).lower()
-    authority = m.group(2)
-    raw_path = m.group(3)
+    scheme = parts[0].lower()
+    authority = parts[1]
+    raw_path = parts[2]
 
     host_wildcard = False
     if authority.startswith("*."):

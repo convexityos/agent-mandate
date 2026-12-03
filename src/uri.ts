@@ -15,11 +15,38 @@
  * `../` downstream. Order matters: decode unreserved, *then* resolve.
  */
 
-const URI_RE = /^([a-zA-Z][a-zA-Z0-9+.\-]*):\/\/([^/?#]*)([^?#]*)(?:\?[^#]*)?(?:#.*)?$/;
+const SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.\-]*$/;
+const LINE_TERMINATOR_RE = /[\r\n\u2028\u2029]/;
 
 const DEFAULT_PORTS: Readonly<Record<string, string>> = { http: '80', https: '443' };
 
 const UNRESERVED = /^[A-Za-z0-9\-._~]$/;
+
+/** Linear-time URI splitter avoiding polynomial regex backtracking on untrusted input. */
+function splitUri(raw: string): { scheme: string; authority: string; rawPath: string } | null {
+  const sep = raw.indexOf('://');
+  if (sep <= 0) return null;
+
+  const scheme = raw.slice(0, sep);
+  if (!SCHEME_RE.test(scheme)) return null;
+
+  const afterScheme = sep + 3;
+  const hash = raw.indexOf('#', afterScheme);
+  let beforeHash = raw;
+  if (hash !== -1) {
+    if (LINE_TERMINATOR_RE.test(raw.slice(hash + 1))) return null;
+    beforeHash = raw.slice(0, hash);
+  }
+
+  const query = beforeHash.indexOf('?', afterScheme);
+  const beforeQuery = query === -1 ? beforeHash : beforeHash.slice(0, query);
+
+  const slash = beforeQuery.indexOf('/', afterScheme);
+  const authority =
+    slash === -1 ? beforeQuery.slice(afterScheme) : beforeQuery.slice(afterScheme, slash);
+  const rawPath = slash === -1 ? '' : beforeQuery.slice(slash);
+  return { scheme, authority, rawPath };
+}
 
 export interface UriPattern {
   scheme: string;
@@ -98,12 +125,11 @@ function normalizeHost(authority: string): string | null {
  */
 export function canonicalizeUri(raw: string): string | null {
   if (typeof raw !== 'string' || raw.length === 0) return null;
-  const m = URI_RE.exec(raw);
-  if (!m) return null;
+  const parts = splitUri(raw);
+  if (parts === null) return null;
 
-  const scheme = m[1]!.toLowerCase();
-  const authority = m[2]!;
-  const rawPath = m[3]!;
+  const scheme = parts.scheme.toLowerCase();
+  const { authority, rawPath } = parts;
 
   let host = normalizeHost(authority);
   if (host === null) return null;
@@ -131,11 +157,11 @@ export function parseUriPattern(raw: string): UriPattern | null {
     pathWildcard = true;
   }
 
-  const m = URI_RE.exec(body);
-  if (!m) return null;
-  const scheme = m[1]!.toLowerCase();
-  let authority = m[2]!;
-  const rawPath = m[3]!;
+  const parts = splitUri(body);
+  if (parts === null) return null;
+  const scheme = parts.scheme.toLowerCase();
+  let authority = parts.authority;
+  const rawPath = parts.rawPath;
 
   // After stripping the single trailing path wildcard, the only '*' the grammar
   // permits is a leading host label.
