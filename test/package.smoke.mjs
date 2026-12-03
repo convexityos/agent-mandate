@@ -112,12 +112,16 @@ import {
 import { SqliteStore } from '@vitna/mandate/sqlite';
 import * as ap2Sub from '@vitna/mandate/interop/ap2';
 import * as acpSub from '@vitna/mandate/interop/acp';
+import * as mppSub from '@vitna/mandate/interop/mpp';
 import * as pgSub from '@vitna/mandate/postgres';
 import * as migSub from '@vitna/mandate/migrations';
 import * as mcpSub from '@vitna/mandate/mcp/gateway';
 
 assert.equal(typeof ap2Sub.issueMandateFromAp2Intent, 'function');
 assert.equal(typeof acpSub.AcpRail, 'function');
+assert.equal(typeof mppSub.issueMandateFromMppSession, 'function');
+assert.equal(typeof mppSub.verifyMppVoucher, 'function');
+assert.equal(typeof mppSub.MppRail, 'function');
 assert.equal(typeof pgSub.PostgresStore, 'function');
 assert.equal(typeof migSub.runSqliteMigrations, 'function');
 assert.equal(typeof mcpSub.McpMandateGateway, 'function');
@@ -366,7 +370,63 @@ assert.equal(isQuoteHash(h1), true);
 assert.equal(quotesMatch(h1, h1), true);
 assert.equal(quotesMatch(h1, h2), false);
 
-const store = new SqliteStore({ location: ':memory:' });
+const store = new SqliteStore({ location: ':memory:', clock: () => now });
+const mppSession = {
+  session_id: 'mpp_smoke_1',
+  currency: 'USDC',
+  asset: 'tempo:usdc',
+  network: 'tempo:mainnet',
+  max_total: '5.00',
+  max_per_tick: '2.00',
+  merchants: ['https://stream.vendor.example/v1/infer'],
+  recipients: ['tempo:0xmerchant'],
+  expires_at: now + 3600,
+};
+const mppIssued = mppSub.issueMandateFromMppSession(mppSession, principal, {
+  subject: agent.did,
+  subjectJkt: agent.jkt,
+  ledger: ledgerUrl,
+  now,
+});
+assert.equal(mppIssued.ok, true);
+const mppState = new mppSub.LedgerBackedMppSessionStore(store);
+const mppDebit = mppSub.createMppStreamDebit({
+  voucherId: 'vch_smoke_1',
+  sessionId: mppSession.session_id,
+  mandateJti: mppIssued.claims.jti,
+  sequence: 1,
+  amount: '1.25',
+  cumulativeAmount: '1.25',
+  currency: 'USDC',
+  asset: 'tempo:usdc',
+  network: 'tempo:mainnet',
+  resource: 'https://stream.vendor.example/v1/infer/tick',
+  recipient: 'tempo:0xmerchant',
+  iat: now,
+  exp: now + 300,
+});
+const mppVoucher = mppSub.signMppVoucher(mppDebit, agent);
+const mppOk = await mppSub.verifyMppVoucher({
+  tokens: [mppIssued.token],
+  voucher: mppVoucher,
+  now,
+  ledger: ledgerUrl,
+  isTrustedRootIssuer: (iss) => iss === principal.did,
+  session: mppSession,
+  stateStore: mppState,
+});
+assert.equal(mppOk.ok, true);
+const mppReplay = await mppSub.verifyMppVoucher({
+  tokens: [mppIssued.token],
+  voucher: mppVoucher,
+  now,
+  ledger: ledgerUrl,
+  isTrustedRootIssuer: (iss) => iss === principal.did,
+  session: mppSession,
+  stateStore: mppState,
+});
+assert.equal(mppReplay.ok, false);
+assert.equal(mppReplay.code, 'token_replayed');
 store.close();
 
 const totalVectors = chainVectors.length + caveatVectors.length + uriVectors.length;
@@ -375,7 +435,7 @@ console.log(
     ok: true,
     vectors: totalVectors,
     keys: publishedKeys.length,
-    checks: ['ap2', 'acp', 'x402', 'sqlite', 'exports'],
+    checks: ['ap2', 'acp', 'mpp', 'x402', 'sqlite', 'exports'],
   }),
 );
 `;
@@ -397,7 +457,7 @@ console.log(
   const summary = JSON.parse(scriptOut.trim());
   assert.equal(summary.ok, true);
   console.log(
-    `@vitna/mandate pack smoke passed (${summary.vectors} vectors, ${summary.keys} keys, CLI + AP2/ACP/x402/SQLite)`,
+    `@vitna/mandate pack smoke passed (${summary.vectors} vectors, ${summary.keys} keys, CLI + AP2/ACP/MPP/x402/SQLite)`,
   );
 } finally {
   rmSync(tmpRoot, { recursive: true, force: true });
