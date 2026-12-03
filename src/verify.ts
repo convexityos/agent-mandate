@@ -251,7 +251,11 @@ export async function verifyChain(
   // not a URI to resolve, so a differing host case or port is a different
   // deployment until somebody says otherwise.
   if (opts.ledger !== ANY_LEDGER) {
-    const trim = (u: string) => u.replace(/\/+$/, '');
+    const trim = (u: string) => {
+      let end = u.length;
+      while (end > 0 && u.charCodeAt(end - 1) === 47) end--;
+      return end === u.length ? u : u.slice(0, end);
+    };
     if (trim(ledger) !== trim(opts.ledger)) {
       return bad(
         'chain_invalid',

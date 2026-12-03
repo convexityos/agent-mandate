@@ -3,7 +3,8 @@
 Reference implementation of the caveat lattice and chain verifier for the
 **Agent Mandate Protocol v1** ([`spec/agent-mandate-v1.md`](spec/agent-mandate-v1.md)):
 **not a rival payment rail, but the fail-closed caveat-lattice and budget
-enforcement runtime for Google AP2, OpenAI/Stripe ACP, and HTTP 402/x402**.
+enforcement runtime for Google AP2, OpenAI/Stripe ACP, Stripe/Tempo MPP, and
+HTTP 402/x402**.
 Licensed under [Apache-2.0](LICENSE).
 
 ## Protocol interop
@@ -16,6 +17,15 @@ Licensed under [Apache-2.0](LICENSE).
   `mandateClaimsFromAcpAllowance`, `issueMandateFromAcpAllowance`, and `AcpRail`.
   Uses exact minor-unit conversion (`fromAtomicUnits` / `toAtomicUnits`), pre-flight
   checkout total and currency verification, and deterministic `spendId` idempotency.
+- **Stripe/Tempo Machine Payments Protocol (MPP) ([`src/interop/mpp.ts`](src/interop/mpp.ts),
+  `@vitna/mandate/interop/mpp`):**
+  `mandateClaimsFromMppSession`, `issueMandateFromMppSession`, `createMppStreamDebit`,
+  `signMppVoucher`, `verifyMppVoucher`, `LedgerBackedMppSessionStore`, and `MppRail`.
+  Enforces fiat USD and stablecoin USDC asset matching, 9-dp cumulative `max_total`
+  and per-tick/per-request caps, merchant and recipient allowlists, expiry/not-before
+  bounds, monotonic sequence and voucher-id replay rejection, cryptographic binding
+  between MPP `session_id` and mandate `jti`, and durable transactional settlement over
+  `SqliteStore` and `PostgresStore`.
 - **HTTP 402 and x402 quote binding ([`src/quote.ts`](src/quote.ts),
   [`src/rail/x402.ts`](src/rail/x402.ts), [`src/rail/x402-noncustodial.ts`](src/rail/x402-noncustodial.ts)):**
   `quoteHashForHttpChallenge`, `quoteHashForX402Challenge`, `quoteHashFromX402Response`,
@@ -35,8 +45,29 @@ npm ci && npm test
 SQLite (`@vitna/mandate/sqlite`), Postgres (`@vitna/mandate/postgres`), and schema
 migrations (`@vitna/mandate/migrations`) are exported as explicit subpaths rather than
 from the root barrel so importing `@vitna/mandate` does not trigger Node's `node:sqlite`
-`ExperimentalWarning` or require optional database drivers. Conformance vector fixtures
-are exported under `@vitna/mandate/vectors/*`.
+`ExperimentalWarning` or require optional database drivers. Protocol interop subpaths
+are exported at `@vitna/mandate/interop/ap2`, `@vitna/mandate/interop/acp`, and
+`@vitna/mandate/interop/mpp`. Conformance vector fixtures are exported under
+`@vitna/mandate/vectors/*`.
+
+### Python package (`vitna-mandate`)
+
+A wire-compatible Python implementation lives in [`python/`](python/)
+(`python/pyproject.toml`, Apache-2.0, single runtime dependency `cryptography`):
+
+```bash
+# Install locally from source
+pip install -e ./python
+
+# Verify against the shared vectors/ conformance suite and interop tests
+python -m pytest python/tests
+```
+
+`vitna_mandate` provides RFC 8785 canonical JSON, Ed25519 JWS (`did:key`) signing and
+verification, exact 9-dp `Decimal` money arithmetic (floats rejected), the caveat
+lattice (`narrows`, `meet_caveats`, `fold_meet`), full `am/1` chain verification, a
+transactional `SqliteStore` and `Ledger` with velocity/burn-rate/task-ceiling/novel-merchant
+circuit breakers, and fail-closed `vitna_mandate.interop.{ap2,acp,x402,mpp}` verifiers.
 
 **Conformance vectors** live in [`vectors/`](vectors/) - chain in, verdict out,
 so an implementation in any language can check itself without reading this
@@ -67,6 +98,8 @@ publishing. See [`vectors/README.md`](vectors/README.md).
 | [`src/quote.ts`](src/quote.ts) | §14, §18 #3: cryptographic HTTP 402 and x402 quote binding (`MemoryQuoteStore`) |
 | [`src/interop/ap2.ts`](src/interop/ap2.ts) | §12.5: fail-closed Google AP2 IntentMandate / CartMandate adapters and provenance export |
 | [`src/interop/acp.ts`](src/interop/acp.ts) | §12.5: fail-closed OpenAI/Stripe ACP allowance adapter and `AcpRail` settlement |
+| [`src/interop/mpp.ts`](src/interop/mpp.ts) | §12.5: fail-closed Stripe/Tempo MPP session binding, voucher verifier, and `MppRail` settlement |
+| [`python/vitna_mandate/`](python/vitna_mandate/) | Wire-compatible Python `vitna-mandate` runtime, SQLite store, breakers, and AP2/ACP/x402/MPP verifiers |
 | [`src/receipt.ts`](src/receipt.ts) | §11 — canonical JSON, dual-signable receipts |
 | [`src/http/signature.ts`](src/http/signature.ts) | RFC 9421 HTTP Message Signatures, Ed25519 |
 | [`src/http/sfv.ts`](src/http/sfv.ts) | RFC 8941 Structured Fields (the dictionary subset) |
@@ -841,8 +874,9 @@ principal has a console with a working kill switch. Revocation propagates to
 offline merchants through signed status lists rather than waiting out `exp`.
 Cryptographic 402/x402 quote binding (`src/quote.ts`), salted and blinded receipt
 path privacy modes (`src/receipt.ts`), versioned SQL migrations
-(`src/ledger/sql/migrations.ts`), and fail-closed AP2/ACP adapters (`src/interop/`)
-are implemented and covered by the test suite.
+(`src/ledger/sql/migrations.ts`), fail-closed AP2/ACP/MPP adapters (`src/interop/`),
+and the Python `vitna-mandate` package (`python/`, verified against the shared
+`vectors/` conformance suite) are implemented and covered by the test suite.
 
 Still open: a deployment that tracks live offline grants so the §13 risk budget
 has something to sum, an external security audit, and escrow (deliberately

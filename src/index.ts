@@ -36,3 +36,4 @@ export * from './mcp/gateway.js';
 export * from './mcp/stdio.js';
 export * from './interop/ap2.js';
 export * from './interop/acp.js';
+export * from './interop/mpp.js';

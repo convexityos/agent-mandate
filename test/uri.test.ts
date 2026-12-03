@@ -117,4 +117,12 @@ describe('uri patterns', () => {
       uriSetContains(['https://api.test/a*', 'https://api.test/b*'], ['https://api.test/*']),
     ).toBe(false);
   });
+
+  it('handles pathological URI inputs in linear time without backtracking', () => {
+    const evil = `A://${'"'.repeat(50_000)}#\n`;
+    const start = Date.now();
+    expect(canonicalizeUri(evil)).toBeNull();
+    expect(parseUriPattern(evil)).toBeNull();
+    expect(Date.now() - start).toBeLessThan(200);
+  });
 });

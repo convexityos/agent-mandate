@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
-  "description": "Fail-closed caveat-lattice and budget enforcement runtime for AP2, ACP, and HTTP 402/x402 (Agent Mandate Protocol v1, am/1)",
+  "description": "Fail-closed caveat-lattice and budget enforcement runtime for AP2, ACP, MPP, and HTTP 402/x402 (Agent Mandate Protocol v1, am/1)",
   "keywords": [
     "agent-mandate",
     "am-1",
     "ap2",
     "acp",
+    "mpp",
     "x402",
     "http-402",
     "caveats",
@@ -70,6 +71,10 @@
     "./interop/acp": {
       "types": "./dist/src/interop/acp.d.ts",
       "import": "./dist/src/interop/acp.js"
+    },
+    "./interop/mpp": {
+      "types": "./dist/src/interop/mpp.d.ts",
+      "import": "./dist/src/interop/mpp.js"
     },
     "./mcp/gateway": {
       "types": "./dist/src/mcp/gateway.d.ts",

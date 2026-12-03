@@ -163,7 +163,10 @@ function setBit(bytes: Uint8Array, idx: number): void {
 
 /** The URI a chain's status list lives at. Derived, never declared. */
 export function statusListUri(ledger: string, rootJti: string): string {
-  return `${ledger.replace(/\/+$/, '')}/v1/status/${encodeURIComponent(rootJti)}`;
+  let end = ledger.length;
+  while (end > 0 && ledger.charCodeAt(end - 1) === 47) end--;
+  const base = end === ledger.length ? ledger : ledger.slice(0, end);
+  return `${base}/v1/status/${encodeURIComponent(rootJti)}`;
 }
 
 /**

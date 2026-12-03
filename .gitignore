@@ -13,3 +13,11 @@ demo-key.json
 *.log
 .DS_Store
 vitest-results.json
+
+# Python build and test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+python/build/
+python/dist/
+python/*.egg-info/
