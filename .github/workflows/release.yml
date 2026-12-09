@@ -94,3 +94,21 @@ jobs:
 
       - name: Publish to npm
         run: npm publish --access public
+
+  github-release:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release create "${GITHUB_REF_NAME}" \
+              --title "Agent Mandate ${GITHUB_REF_NAME} (@vitna/mandate & vitna-mandate)" \
+              --generate-notes
+          fi
